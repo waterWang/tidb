@@ -522,6 +522,15 @@ func (m *SessionManager) close() {
 	close(m.exitCh)
 	m.cancel()
 	m.wg.Wait()
+	// Remove the virtual server-info record from etcd before closing the
+	// namespaced etcd client. The cross-keyspace runtime lifecycle was
+	// missing this step — the normal Domain.Close calls
+	// ServerInfoSyncer().RemoveServerInfo() (domain.go:530), but the
+	// cross-keyspace SessionManager.close() skipped it, leaving a stale
+	// entry visible for up to the session TTL. A later cluster-table
+	// fanout would then enumerate a dead runtime (e.g.
+	// TestClusterTableSendError saw 2 timeout warnings instead of 1).
+	m.svrInfoSyncer.RemoveServerInfo()
 	m.schemaVerSyncer.Close()
 	if err := m.etcdCli.Close(); err != nil {
 		logger.Warn("failed to close etcd client", zap.Error(err))
